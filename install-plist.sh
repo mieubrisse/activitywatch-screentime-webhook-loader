@@ -16,7 +16,8 @@ fi
 plist_title="LoadScreentimeData"
 plist_filepath="${HOME}/Library/LaunchAgents/${plist_title}.plist"
 
-# Doesn't currently do logging because we rely on the data staleness checks to catch any breaks in the pipeline
+# stdout and stderr go to /tmp for debugging. They hold counts and hours only, never a window title;
+# a break in the pipeline is caught by the receiver's healthchecks.io check (screentime-ingest), not here
 cat << EOF > "${plist_filepath}"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -32,14 +33,9 @@ cat << EOF > "${plist_filepath}"
         <string>${load_script_filepath}</string>
     </array>
 
-    <!-- Run every day at 00:00, 06:00, 12:00, 18:00 -->
+    <!-- Run at the top of every hour; a run missed while asleep runs once on wake -->
     <key>StartCalendarInterval</key>
-    <array>
-        <dict><key>Hour</key><integer>0</integer><key>Minute</key><integer>0</integer></dict>
-        <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
-        <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>0</integer></dict>
-        <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>0</integer></dict>
-    </array>
+    <dict><key>Minute</key><integer>0</integer></dict>
 
     <key>StandardOutPath</key>
     <string>/tmp/${load_script_filename}.out</string>
@@ -49,5 +45,5 @@ cat << EOF > "${plist_filepath}"
 </plist>
 EOF
 
-launchctl bootout gui/$(id -u) "${plist_filepath}" 2>/dev/null || true
-launchctl bootstrap gui/$(id -u) "${plist_filepath}"
+launchctl bootout "gui/$(id -u)" "${plist_filepath}" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "${plist_filepath}"
