@@ -5,9 +5,11 @@ This repo contains `load-screentime-data.sh`. It pulls Kevin's screentime from a
 | Endpoint | Table | What |
 |---|---|---|
 | `/screentime` | `mac_screentime_sessions` | Time the AFK watcher recorded as not-AFK, with overlapping events merged by `period_union` ([KEV-1050](https://linear.app/todayendeavors/issue/KEV-1050)) |
-| `/windows` | `mac_window_events` | Active-window time: window events clipped to not-AFK periods, with raw `app` and `title` ([KEV-1053](https://linear.app/todayendeavors/issue/KEV-1053)) |
+| `/windows` | `mac_window_events` | Active-window time: window events clipped to the periods Kevin was not AFK or was dictating, with raw `app` and `title` ([KEV-1053](https://linear.app/todayendeavors/issue/KEV-1053), [KEV-1813](https://linear.app/todayendeavors/issue/KEV-1813)) |
 
-The window query is ActivityWatch's canonical one, the same as `activitywatch/hours-report.py` in dotfiles. A sum on the box therefore reproduces that script's hours.
+The window query is the same as `activitywatch/hours-report.py`'s in dotfiles, so a sum on the box reproduces that script's hours. Change both together.
+
+The dictation periods come from the ActivityWatch bucket `aw-dictation_<host>`, which `activitywatch/dictation_import.py` in dotfiles fills from Wispr Flow every 15 minutes. The bucket must exist: without it the `/windows` send fails, and `screentime-ingest` goes red. `/screentime` leaves dictation out and stays the AFK watcher's own record, so its hours run lower than `/windows`.
 
 **Window titles are private.** Kevin approved them for the box's database and its encrypted backup, nothing else. The script prints counts and hours only. Never add a line that prints a payload or a title, and never commit a real title in a fixture or test.
 

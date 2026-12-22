@@ -4,7 +4,8 @@
 # receiver on his factory box (roles/quantified_life in mieubrisse/dotfiles). Two streams, one POST each:
 #
 #   /screentime  not-AFK time, for mac_screentime_sessions (Linear KEV-1050)
-#   /windows     active-window time with app and window title, for mac_window_events (Linear KEV-1053)
+#   /windows     active-window time with app and window title, dictation included, for mac_window_events
+#                (Linear KEV-1053, KEV-1813)
 #
 # Run by launchd (install-plist.sh) every hour. Each run re-sends a rolling window per stream, so a
 # missed run or a receiver outage heals on the next run, and events still growing at the last run get
@@ -169,6 +170,10 @@ post_payload() {
 # piece duplicates an event a previous run already sent in full, under its real start time, and the
 # receiver's per-start-time upsert would keep both (165 such rows, 95.4 h, in the n8n-era table;
 # KEV-1050). So the event starting exactly at the window start is dropped.
+#
+# Dictation is left out here, unlike below: this table records what the AFK watcher saw. Adding it would also
+# double-count, because a dictation joins two sessions into one and the receiver's upsert would keep the
+# second session's old row.
 send_screentime() {
     local window_start
     window_start="$(utc_midnight "${1}")"
@@ -186,9 +191,13 @@ send_screentime() {
     post_payload /screentime "${payload_filepath}"
 }
 
-# Active-window time is ActivityWatch's canonical query, the one dotfiles activitywatch/hours-report.py
-# uses: window events clipped to the not-AFK periods, both flooded. Sent exactly as returned, so a sum on
+# Active-window time is the query dotfiles activitywatch/hours-report.py uses: window events clipped to the
+# periods Kevin was not AFK or was dictating. Keep the two in step. Sent exactly as returned, so a sum on
 # the box reproduces that script's hours.
+#
+# The dictation bucket is filled by dotfiles activitywatch/dictation_import.py (Linear KEV-1813), because the
+# AFK watcher counts dictating without touching the keyboard as away. Without the bucket the query fails and
+# so does the run: the check above then goes red, where sending the shorter hours would go unnoticed.
 #
 # One range per POST, open at its start and bounded at its end unless it is the newest. The receiver
 # replaces the rows inside the range with these events. The event ActivityWatch clips at the range
@@ -210,7 +219,9 @@ send_window_range() {
             'window_events = flood(query_bucket(find_bucket("aw-watcher-window_")));' \
             'afk_events = flood(query_bucket(find_bucket("aw-watcher-afk_")));' \
             'not_afk_events = filter_keyvals(afk_events, "status", ["not-afk"]);' \
-            'RETURN = filter_period_intersect(window_events, not_afk_events);' \
+            'dictation_events = query_bucket(find_bucket("aw-dictation_"));' \
+            'present_events = period_union(not_afk_events, dictation_events);' \
+            'RETURN = filter_period_intersect(window_events, present_events);' \
         | "${JQ_BINPATH}" -c --arg start "${range_start}" --arg end "${range_end}" '
             .[0]
             | if all(.[]; .timestamp | endswith("+00:00")) then . else error("an event timestamp is not UTC") end
